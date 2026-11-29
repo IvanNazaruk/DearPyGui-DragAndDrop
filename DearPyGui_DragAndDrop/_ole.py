@@ -23,9 +23,19 @@ CF_HDROP = 15  # file paths
 # Full content, not a thumbnail/icon:
 # https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-dvaspect
 DVASPECT_CONTENT = 1
-# Data in a global memory handle (HGLOBAL):
+# Storage medium of the data:
 # https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-tymed
 TYMED_HGLOBAL = 1
+TYMED_ISTREAM = 4
+DATADIR_GET = 1  # EnumFormatEtc: formats that can be read with GetData
+
+# Names of the predefined formats; registered ones come from GetClipboardFormatNameW.
+STANDARD_FORMATS = {
+    1: "CF_TEXT", 2: "CF_BITMAP", 3: "CF_METAFILEPICT", 4: "CF_SYLK", 5: "CF_DIF",
+    6: "CF_TIFF", 7: "CF_OEMTEXT", 8: "CF_DIB", 9: "CF_PALETTE", 10: "CF_PENDATA",
+    11: "CF_RIFF", 12: "CF_WAVE", 13: "CF_UNICODETEXT", 14: "CF_ENHMETAFILE",
+    15: "CF_HDROP", 16: "CF_LOCALE", 17: "CF_DIBV5",
+}
 
 
 # Requested format for IDataObject::GetData:
@@ -63,6 +73,28 @@ class IDataObject(IUnknown):
     ]
 
 
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-ienumformatetc
+class IEnumFORMATETC(IUnknown):
+    _iid_ = GUID("{00000103-0000-0000-C000-000000000046}")
+    _methods_ = [
+        STDMETHOD(HRESULT, "Next", [wintypes.ULONG, POINTER(FORMATETC), POINTER(wintypes.ULONG)]),
+        STDMETHOD(HRESULT, "Skip", [wintypes.ULONG]),
+        STDMETHOD(HRESULT, "Reset", []),
+        STDMETHOD(HRESULT, "Clone", [POINTER(c_void_p)]),
+    ]
+
+
+# Only the first methods of the vtable are declared (ISequentialStream::Read/Write, IStream::Seek):
+# https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-istream
+class IStream(IUnknown):
+    _iid_ = GUID("{0000000C-0000-0000-C000-000000000046}")
+    _methods_ = [
+        STDMETHOD(HRESULT, "Read", [c_void_p, wintypes.ULONG, POINTER(wintypes.ULONG)]),
+        STDMETHOD(HRESULT, "Write", [c_void_p, wintypes.ULONG, POINTER(wintypes.ULONG)]),
+        STDMETHOD(HRESULT, "Seek", [c_int64, wintypes.DWORD, POINTER(ctypes.c_uint64)]),
+    ]
+
+
 # Implemented by DropTarget:
 # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nn-oleidl-idroptarget
 class IDropTarget(IUnknown):
@@ -92,6 +124,8 @@ ole32.RevokeDragDrop.argtypes = [wintypes.HWND]
 ole32.RevokeDragDrop.restype = HRESULT
 ole32.ReleaseStgMedium.argtypes = [POINTER(STGMEDIUM)]
 ole32.ReleaseStgMedium.restype = None
+ole32.CoTaskMemFree.argtypes = [c_void_p]
+ole32.CoTaskMemFree.restype = None
 
 kernel32.GlobalLock.argtypes = [c_void_p]
 kernel32.GlobalLock.restype = c_void_p
@@ -105,6 +139,10 @@ shell32.DragQueryFileW.restype = wintypes.UINT
 
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 user32.SetForegroundWindow.restype = wintypes.BOOL
+user32.GetClipboardFormatNameW.argtypes = [wintypes.UINT, wintypes.LPWSTR, ctypes.c_int]
+user32.GetClipboardFormatNameW.restype = ctypes.c_int
+user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+user32.RegisterClipboardFormatW.restype = wintypes.UINT
 
 
 def _get_hglobal(data_object, clip_format: int) -> Optional[STGMEDIUM]:
@@ -164,13 +202,31 @@ def get_data_from_dataObject(data_object) -> Union[None, str, List[str]]:
     return None
 
 
-def _data_from_raw_pointer(address: Optional[int]):
+def format_name(clip_format: int) -> str:
+    if clip_format in STANDARD_FORMATS:
+        return STANDARD_FORMATS[clip_format]
+    buffer = ctypes.create_unicode_buffer(256)
+    if user32.GetClipboardFormatNameW(clip_format, buffer, 256):
+        return buffer.value
+    return "#%d" % clip_format
+
+
+def format_id(clip_format: Union[int, str]) -> int:
+    if isinstance(clip_format, int):
+        return clip_format
+    for number, name in STANDARD_FORMATS.items():
+        if name == clip_format:
+            return number
+    return user32.RegisterClipboardFormatW(clip_format)
+
+
+def borrow_pointer(address: Optional[int], interface):
+    """Wrap a borrowed COM pointer: comtypes calls Release() on garbage collection, so AddRef first."""
     if not address:
         return None
-    data_object = ctypes.cast(address, POINTER(IDataObject))
-    # The reference is borrowed, but comtypes calls Release() on garbage collection.
-    data_object.AddRef()
-    return get_data_from_dataObject(data_object)
+    pointer = ctypes.cast(address, POINTER(interface))
+    pointer.AddRef()
+    return pointer
 
 
 def key_state_to_keys_list(key_state: int) -> List[KEYSTATE]:
@@ -204,10 +260,15 @@ class DropTarget(COMObject):
 
     # pt (cursor position, POINTL) is unused:
     # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nf-oleidl-idroptarget-dragenter
+    # The data object is valid from DragEnter until DragLeave/Drop; get_drop_data() exposes it.
     def DragEnter(self, this, pDataObj, grfKeyState, pt, pdwEffect):
+        from . import _data
         if self.hwnd:
             user32.SetForegroundWindow(self.hwnd)
-        DragAndDrop._DragEnter(_data_from_raw_pointer(pDataObj), key_state_to_keys_list(grfKeyState))
+        data_object = borrow_pointer(pDataObj, IDataObject)
+        _data._begin(data_object)
+        data = get_data_from_dataObject(data_object) if data_object else None
+        DragAndDrop._DragEnter(data, key_state_to_keys_list(grfKeyState))
         self._set_effect(pdwEffect)
         return S_OK
 
@@ -217,10 +278,21 @@ class DropTarget(COMObject):
         return S_OK
 
     def DragLeave(self, this):
-        DragAndDrop._DragLeave()
+        from . import _data
+        try:
+            DragAndDrop._DragLeave()
+        finally:
+            _data._end()
         return S_OK
 
     def Drop(self, this, pDataObj, grfKeyState, pt, pdwEffect):
-        DragAndDrop._Drop(_data_from_raw_pointer(pDataObj), key_state_to_keys_list(grfKeyState))
+        from . import _data
+        data_object = borrow_pointer(pDataObj, IDataObject)
+        _data._begin(data_object)
+        try:
+            data = get_data_from_dataObject(data_object) if data_object else None
+            DragAndDrop._Drop(data, key_state_to_keys_list(grfKeyState))
+        finally:
+            _data._end()
         self._set_effect(pdwEffect)
         return S_OK

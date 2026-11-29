@@ -6,6 +6,7 @@ from .main import DROPEFFECT, KEYSTATE
 from .main import DragAndDrop, DragAndDropDataObject
 from .main import set_drag_enter, set_drag_over, set_drag_leave, set_drop
 from .main import set_drop_effect, get_drop_effect
+from ._data import DropData, FormatInfo, get_drop_data
 
 try:
     from ._version import __version__
