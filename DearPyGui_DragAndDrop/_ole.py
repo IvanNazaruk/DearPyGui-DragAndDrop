@@ -18,7 +18,7 @@ DV_E_FORMATETC = -2147221404  # 0x80040064, format not offered
 # Clipboard formats:
 # https://learn.microsoft.com/en-us/windows/win32/dataxchg/standard-clipboard-formats
 CF_TEXT = 1  # ANSI, system code page
-CF_UNICODETEXT = 13  # UTF-16; Windows synthesizes it from CF_TEXT
+CF_UNICODETEXT = 13  # UTF-16 (only the clipboard synthesizes it from CF_TEXT, drag sources do not)
 CF_HDROP = 15  # file paths
 # Full content, not a thumbnail/icon:
 # https://learn.microsoft.com/en-us/windows/win32/api/objidl/ne-objidl-dvaspect
@@ -57,7 +57,7 @@ class STGMEDIUM(Structure):
 
 
 # The dragged data: https://learn.microsoft.com/en-us/windows/win32/api/objidl/nn-objidl-idataobject
-# Method order must match the vtable in objidl.h; only GetData is used.
+# Method order must match the vtable in objidl.h.
 class IDataObject(IUnknown):
     _iid_ = GUID("{0000010E-0000-0000-C000-000000000046}")
     _methods_ = [
@@ -99,7 +99,7 @@ class IStream(IUnknown):
 # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nn-oleidl-idroptarget
 class IDropTarget(IUnknown):
     _iid_ = GUID("{00000122-0000-0000-C000-000000000046}")
-    # pDataObj is a raw pointer to manage its refcount explicitly (see _data_from_raw_pointer).
+    # pDataObj is a raw pointer to manage its refcount explicitly (see borrow_pointer).
     # POINTL is 8 bytes, passed by value.
     _methods_ = [
         STDMETHOD(HRESULT, "DragEnter", [c_void_p, wintypes.DWORD, c_int64, POINTER(wintypes.DWORD)]),
@@ -212,12 +212,26 @@ def format_name(clip_format: int) -> str:
 
 
 def format_id(clip_format: Union[int, str]) -> int:
+    if isinstance(clip_format, bool) or not isinstance(clip_format, (int, str)):
+        raise TypeError("format must be an int id or a str name, not %r" % (clip_format,))
+    if isinstance(clip_format, str) and clip_format.startswith("#") and clip_format[1:].isdigit():
+        clip_format = int(clip_format[1:])  # format_name() of a format without a name
     if isinstance(clip_format, int):
+        if not 0 < clip_format <= 0xFFFF:  # FORMATETC.cfFormat is a WORD
+            raise ValueError("format id out of range: %d" % clip_format)
         return clip_format
     for number, name in STANDARD_FORMATS.items():
-        if name == clip_format:
+        if name.lower() == clip_format.lower():
             return number
-    return user32.RegisterClipboardFormatW(clip_format)
+    if clip_format not in _registered:
+        number = user32.RegisterClipboardFormatW(clip_format)
+        if not number:  # empty or longer than 255 characters
+            raise ValueError("invalid format name: %r" % (clip_format,))
+        _registered[clip_format] = number
+    return _registered[clip_format]
+
+
+_registered = {}
 
 
 def borrow_pointer(address: Optional[int], interface):
@@ -230,7 +244,7 @@ def borrow_pointer(address: Optional[int], interface):
 
 
 def key_state_to_keys_list(key_state: int) -> List[KEYSTATE]:
-    return [key for key in KEYSTATE if key_state & key]
+    return [key for key in KEYSTATE if key_state & key]  # mouse button bits are ignored
 
 
 class DropTarget(COMObject):
@@ -260,16 +274,19 @@ class DropTarget(COMObject):
 
     # pt (cursor position, POINTL) is unused:
     # https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nf-oleidl-idroptarget-dragenter
-    # The data object is valid from DragEnter until DragLeave/Drop; get_drop_data() exposes it.
     def DragEnter(self, this, pDataObj, grfKeyState, pt, pdwEffect):
         from . import _data
         if self.hwnd:
             user32.SetForegroundWindow(self.hwnd)
         data_object = borrow_pointer(pDataObj, IDataObject)
-        _data._begin(data_object)
-        data = get_data_from_dataObject(data_object) if data_object else None
-        DragAndDrop._DragEnter(data, key_state_to_keys_list(grfKeyState))
-        self._set_effect(pdwEffect)
+        _data._begin(data_object, pDataObj)
+        try:
+            data = get_data_from_dataObject(data_object) if data_object else None
+            DragAndDrop._DragEnter(data, key_state_to_keys_list(grfKeyState))
+            self._set_effect(pdwEffect)
+        except BaseException:
+            _data._end()  # Windows sends no DragLeave/Drop after a failed DragEnter
+            raise
         return S_OK
 
     def DragOver(self, this, grfKeyState, pt, pdwEffect):
@@ -288,7 +305,7 @@ class DropTarget(COMObject):
     def Drop(self, this, pDataObj, grfKeyState, pt, pdwEffect):
         from . import _data
         data_object = borrow_pointer(pDataObj, IDataObject)
-        _data._begin(data_object)
+        _data._begin(data_object, pDataObj)
         try:
             data = get_data_from_dataObject(data_object) if data_object else None
             DragAndDrop._Drop(data, key_state_to_keys_list(grfKeyState))

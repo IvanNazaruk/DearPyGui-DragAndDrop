@@ -35,7 +35,6 @@ with dpg.window(modal=True, autosize=True, show=False) as drop_window:
 def drop(data, keys):
     dpg.configure_item(drop_window, show=False)
     dpg.bind_item_theme(drop_window, None)
-    dpg_dnd.set_drop_effect()
 
     dpg.set_value(drop_text, f'{data}')
     dpg.set_value(drop_keys, f'{keys}')
@@ -44,7 +43,7 @@ def drop(data, keys):
 def drag_over(keys):
     if not dpg.is_item_hovered(drop_window):
         dpg.bind_item_theme(drop_window, None)
-        dpg_dnd.set_drop_effect()
+        dpg_dnd.set_drop_effect(dpg_dnd.DROPEFFECT.NONE)  # "not allowed" cursor outside the popup
         return
 
     hover_drag_theme = hover_drag_theme_1
@@ -56,17 +55,17 @@ def drag_over(keys):
         hover_drag_theme = hover_drag_theme_4
 
     dpg.bind_item_theme(drop_window, hover_drag_theme)
-    dpg_dnd.set_drop_effect(dpg_dnd.DROPEFFECT.MOVE)
+    dpg_dnd.set_drop_effect(dpg_dnd.DROPEFFECT.COPY)
 
 
 def drag_enter(data, keys):
     dpg.configure_item(drop_window, show=True)
+    dpg_dnd.set_drop_effect(dpg_dnd.DROPEFFECT.NONE)  # "not allowed" until the cursor is over the popup
 
 
 def drag_leave():
     dpg.configure_item(drop_window, show=False)
     dpg.bind_item_theme(drop_window, None)
-    dpg_dnd.set_drop_effect()
 
 
 dpg_dnd.set_drop(drop)

@@ -114,8 +114,9 @@ def target():
 def test_key_state():
     K = dpg_dnd.KEYSTATE
     assert key_state_to_keys_list(0) == []
-    assert key_state_to_keys_list(1 | 4 | 8) == [K.LEFT, K.SHIFT, K.CTRL]
-    assert key_state_to_keys_list(63) == list(K)
+    assert key_state_to_keys_list(1 | 4 | 8) == [K.SHIFT, K.CTRL]
+    assert key_state_to_keys_list(63) == [K.SHIFT, K.CTRL, K.ALT]
+    assert key_state_to_keys_list(1 | 2 | 16) == []  # mouse buttons are never reported
 
 
 def test_drop_files(tmp_path, recorder, target):
@@ -131,8 +132,8 @@ def test_drop_files(tmp_path, recorder, target):
     target.Drop(address(data), 0, 0, byref(effect))
 
     assert recorder.events == [
-        ("enter", [path], [dpg_dnd.KEYSTATE.LEFT]),
-        ("over", [dpg_dnd.KEYSTATE.LEFT, dpg_dnd.KEYSTATE.CTRL]),
+        ("enter", [path], []),
+        ("over", [dpg_dnd.KEYSTATE.CTRL]),
         ("drop", [path], []),
     ]
 
@@ -154,17 +155,67 @@ def test_drop_text_and_leave(recorder, target):
 
 
 UNICODE_SAMPLES = {
+    # Latin with diacritics
+    "english": "Hello world",
+    "german": "Grüße, Straße",
+    "french": "Ça va, garçon élève",
+    "spanish": "¡Hola, señor! ¿Qué tal",  # no "?": not allowed in Windows file names
+    "portuguese": "Olá, coração ação",
+    "polish": "Zażółć gęślą jaźń",
+    "czech": "Příliš žluťoučký kůň",
+    "turkish": "İstanbul ığdır şeker",
+    "icelandic": "Þórður ærður",
+    "vietnamese": "Tiếng Việt có dấu",
+    "romanian": "Țară și știință",
+    # Cyrillic
     "russian": "Привет мир",
     "ukrainian": "Привіт, ґанок",
-    "japanese": "こんにちは世界",
-    "chinese": "你好世界",
-    "korean": "안녕하세요",
-    "arabic": "مرحبا بالعالم",
-    "hebrew": "שלום עולם",
-    "hindi": "नमस्ते दुनिया",
+    "serbian": "Здраво свете",
+    "kazakh": "Сәлем әлем",
+    # Other European scripts
     "greek": "Γειά σου κόσμε",
+    "armenian": "Բարեւ աշխարհ",
+    "georgian": "გამარჯობა მსოფლიო",
+    # Right-to-left
+    "arabic": "مرحبا بالعالم",
+    "persian": "سلام دنیا",
+    "urdu": "ہیلو دنیا",
+    "hebrew": "שלום עולם",
+    "yiddish": "שלום וועלט",
+    "mixed_rtl_ltr": "abc שלום 123 مرحبا",
+    # South Asia
+    "hindi": "नमस्ते दुनिया",
+    "bengali": "ওহে বিশ্ব",
+    "punjabi": "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ",
+    "gujarati": "નમસ્તે વિશ્વ",
+    "tamil": "வணக்கம் உலகம்",
+    "telugu": "హలో ప్రపంచం",
+    "kannada": "ಹಲೋ ವಿಶ್ವ",
+    "malayalam": "ഹലോ ലോകം",
+    "sinhala": "ආයුබෝවන් ලෝකය",
+    "nepali": "नमस्कार संसार",
+    "tibetan": "བཀྲ་ཤིས་བདེ་ལེགས",
+    # Southeast Asia
     "thai": "สวัสดีชาวโลก",
+    "lao": "ສະບາຍດີໂລກ",
+    "khmer": "សួស្តី​ពិភពលោក",
+    "burmese": "မင်္ဂလာပါ ကမ္ဘာ",
+    # East Asia
+    "chinese_simplified": "你好世界",
+    "chinese_traditional": "你好世界 繁體字",
+    "japanese": "こんにちは世界 カタカナ 漢字",
+    "korean": "안녕하세요 세계",
+    "mongolian": "ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ",
+    # Africa and Americas
+    "amharic": "ሰላም ልዑል",
+    "tifinagh": "ⴰⵣⵓⵍ ⴰⵎⴰⴹⴰⵍ",
+    "cherokee": "ᎣᏏᏲ ᎡᎶᎯ",
+    "inuktitut": "ᐊᐃᓐᖓᐃ ᓄᓇ",
+    # Special cases
     "emoji": "drop 🎉👍",  # outside the BMP: UTF-16 surrogate pairs
+    "emoji_zwj": "👨‍👩‍👧‍👦 🏳️‍🌈",  # sequences joined with ZERO WIDTH JOINER
+    "math_letters": "𝕳𝖊𝖑𝖑𝖔 𝒲𝑜𝓇𝓁𝒹",  # outside the BMP
+    "combining": "éñ",  # e + U+0301, n + U+0303 (not normalized by NTFS)
     "mixed": "Ünïcödé café ñ",
 }
 
@@ -182,7 +233,8 @@ def test_unicode_file_names(tmp_path, recorder, target, name):
     folder.mkdir()
     path = str(folder / (name + ".txt"))
     open(path, "w").close()
-    target.Drop(address(shell_data_object(path)), 0, 0, byref(wintypes.DWORD(ALL_EFFECTS)))
+    data = shell_data_object(path)  # keep the object alive during the call
+    target.Drop(address(data), 0, 0, byref(wintypes.DWORD(ALL_EFFECTS)))
     assert recorder.events == [("drop", [path], [])]
 
 

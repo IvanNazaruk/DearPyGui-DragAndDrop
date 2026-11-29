@@ -11,17 +11,16 @@ SubscriptionTag = TypeVar('SubscriptionTag', bound=int)
 
 
 class KEYSTATE(IntEnum):
-    """Keys and mouse buttons held during the drag (`grfKeyState` of IDropTarget methods).
+    """Modifier keys held during the drag (`grfKeyState` of IDropTarget methods).
 
     https://learn.microsoft.com/en-us/windows/win32/api/oleidl/nf-oleidl-idroptarget-dragenter
-    MK_LBUTTON..MK_MBUTTON: https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-lbuttondown
     MK_ALT = 0x20 is from oleidl.h; in OLE drag-and-drop this bit is ALT, not MK_XBUTTON1.
     """
-    LEFT = 1  # MK_LBUTTON  0x01
-    RIGHT = 2  # MK_RBUTTON  0x02
+    # LEFT = 1  # MK_LBUTTON  0x01: mouse buttons are not reported by Windows
+    # RIGHT = 2  # MK_RBUTTON  0x02
     SHIFT = 4  # MK_SHIFT    0x04
     CTRL = 8  # MK_CONTROL  0x08
-    MIDDLE = 16  # MK_MBUTTON  0x10
+    # MIDDLE = 16  # MK_MBUTTON  0x10
     ALT = 32  # MK_ALT      0x20
 
 
@@ -34,8 +33,7 @@ class DROPEFFECT(IntEnum):
     """
     NONE = 0  # DROPEFFECT_NONE: "Drop target cannot accept the data." (no-drop cursor)
     COPY = 1  # DROPEFFECT_COPY: "The original data is untouched by the drag source."
-    MOVE = 2  # DROPEFFECT_MOVE: "Drag source should remove the data." WordPad/Word then
-    #           delete the dragged text; Explorer does not delete files.
+    MOVE = 2  # DROPEFFECT_MOVE: "Drag source should remove the data." Editors do; Explorer does not delete files.
     LINK = 4  # DROPEFFECT_LINK: "Drag source should create a link to the original data."
 
 

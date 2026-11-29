@@ -5,6 +5,10 @@ on:
   release:
     types: [published]
 
+# Read-only token by default; the jobs that need more ask for it themselves.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: windows-latest
