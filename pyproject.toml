@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
 
 [project]
 name = "DearPyGui-DragAndDrop"
-version = "1.0.0"
+dynamic = ["version"]
 authors = [
     { name = "Ivan Nazaruk" },
 ]
@@ -16,16 +16,33 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Operating System :: Microsoft :: Windows"
+    "Operating System :: Microsoft :: Windows",
+    "Environment :: Win32 (MS Windows)",
 ]
 dependencies = [
-    "pywin32",
-    "dearpygui>=1.4"
+    "comtypes>=1.2",
+    "dearpygui>=1.4",
 ]
 
-[tool.setuptools]
-packages = ["DearPyGui_DragAndDrop"]
+[project.optional-dependencies]
+test = ["pytest>=7"]
 
 [project.urls]
 "Homepage" = "https://github.com/IvanNazaruk/DearPyGui-DragAndDrop"
 "Bug Tracker" = "https://github.com/IvanNazaruk/DearPyGui-DragAndDrop/issues"
+
+# Version comes from the git tag (v1.2.3 -> 1.2.3)
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "DearPyGui_DragAndDrop/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["DearPyGui_DragAndDrop"]
+
+[tool.hatch.build.targets.sdist]
+include = ["DearPyGui_DragAndDrop", "tests", "Examples", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

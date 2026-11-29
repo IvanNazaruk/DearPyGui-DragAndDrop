@@ -8,6 +8,8 @@ Working Drag-and-drop for DearPyGui, Windows only
 1) Install the DearPyGui-DragAndDrop package: </br>
    `pip install DearPyGui-DragAndDrop`
 
+   Dependencies: `dearpygui` and `comtypes` (pure Python, `pywin32` is no longer required).
+
 2) Import and then initialize the library after `dpg.create_context()`:
 
 ```python
@@ -49,7 +51,7 @@ dpg.destroy_context()
 ## Supported Formats
 
 - [x] File(s) paths *(will be in the form of a `list of strings`)*
-- [x] Text *(will be `string`)*
+- [x] Text *(will be `string`, Unicode supported)*
 
 Everything else will be `None` or will be a `string`
 
@@ -58,3 +60,11 @@ Everything else will be `None` or will be a `string`
 - [ ] Documentation and code/functions comments
 - [ ] Add support for more and other data
   types: [maybe this is the right list](https://learn.microsoft.com/en-us/windows/win32/dataxchg/standard-clipboard-formats#constants)
+
+## Development
+
+```shell
+pip install -e ".[test]"
+pytest
+```
+
