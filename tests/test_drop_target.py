@@ -102,7 +102,7 @@ def recorder():
 
     rec = Recorder()
     yield rec
-    rec.__del__()
+    rec.unsubscribe()
 
 
 @pytest.fixture
@@ -261,11 +261,42 @@ def test_subscriber_created_inside_callback(recorder):
     try:
         dpg_dnd.DragAndDrop._Drop("x", [])
     finally:
-        spawner.__del__()
+        spawner.unsubscribe()
         for obj in created:
-            obj.__del__()
+            obj.unsubscribe()
     assert recorder.events == [("drop", "x", [])]
     assert len(created) == 1
+
+
+def test_unsubscribe_and_subscribe(recorder):
+    assert recorder.is_subscribed
+    recorder.unsubscribe()
+    assert not recorder.is_subscribed
+    recorder.unsubscribe()  # second call is a no-op
+    dpg_dnd.DragAndDrop._Drop("ignored", [])
+    assert recorder.events == []
+
+    recorder.subscribe()
+    recorder.subscribe()  # no duplicate subscription
+    assert recorder.is_subscribed
+    dpg_dnd.DragAndDrop._Drop("x", [])
+    assert recorder.events == [("drop", "x", [])]
+
+
+def test_del_keeps_subscription_unsubscribe_removes_it():
+    calls = []
+
+    class Handler(dpg_dnd.DragAndDrop):
+        def Drop(self, data, keys):
+            calls.append(data)
+
+    handler = Handler()
+    ref = handler
+    del handler  # the subscriber list still references the object
+    dpg_dnd.DragAndDrop._Drop("a", [])
+    ref.unsubscribe()
+    dpg_dnd.DragAndDrop._Drop("b", [])
+    assert calls == ["a"]
 
 
 def test_initialize_registers_on_real_window():

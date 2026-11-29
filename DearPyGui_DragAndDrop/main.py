@@ -80,8 +80,29 @@ class DragAndDrop():
         self.__subscription_tag = self._subscribe(self)  # noqa
 
     def __del__(self):
+        self.unsubscribe()
+
+    @property
+    def is_subscribed(self) -> bool:
+        """True if this object currently receives drag-and-drop events."""
+        return self.__subscription_tag in self.__subscribers
+
+    def subscribe(self):
+        """Start receiving drag-and-drop events again after unsubscribe().
+
+        Called automatically in __init__. Re-subscribed objects are called last.
+        """
+        if not self.is_subscribed:
+            self.__subscription_tag = self._subscribe(self)
+
+    def unsubscribe(self):
+        """Stop receiving drag-and-drop events.
+
+        `del obj` does not do this: the subscriber list keeps a reference to the object.
+        """
         if self.__subscription_tag:
             self._unsubscribe(self.__subscription_tag)
+            self.__subscription_tag = None
 
     @classmethod
     def _subscribe(cls, self: Type[DragAndDrop]) -> SubscriptionTag:

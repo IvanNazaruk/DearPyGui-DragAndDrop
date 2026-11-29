@@ -35,7 +35,7 @@ Probably you need a lot of *DragAndDrop* functions when developing some applicat
 and only one function can be attached to `set_drop`. 
 And there is a solution for this, namely to use the class *DragAndDrop*, or rather inherit it.
 When `__init__` is called in *DragAndDrop* (`super().__init__()`), 
-this object (`self`) gets to the Drag-and-Drop functions queue, 
+this object (`self`) gets to the Drag-and-Drop functions queue (call `.unsubscribe()` to remove it and `.subscribe()` to add it back), 
 where certain functions will be called in the future, for example `{DragAndDrop_oject}.DragOver`.
 This example uses only `DragOver` and `Drop`, but also has `DragEnter` and `DragLeave` 
 which correspond to the functions `.set_drag_enter` and `.set_drag_leave` respectively. 
